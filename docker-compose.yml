@@ -1,0 +1,45 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-risk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-risk_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-riskdb}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-risk}"]
+      interval: 5s
+      retries: 10
+    ports: ["5432:5432"]
+
+  trainer:            # one-off job: docker compose run --rm trainer
+    build: { context: ., args: { INSTALL_NLP: "false" } }
+    profiles: ["train"]
+    environment: &dburl
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-risk}:${POSTGRES_PASSWORD:-risk_pass}@db:5432/${POSTGRES_DB:-riskdb}
+    depends_on: { db: { condition: service_healthy } }
+    volumes: ["./artifacts:/app/artifacts", "./data:/app/data"]
+    command: >
+      sh -c "python -m src.data.generate_synthetic && python -m src.db.database &&
+             python -m src.models.train_fraud && python -m src.models.train_credit &&
+             python -m src.models.train_complaints --model tfidf"
+
+  api:
+    build: { context: ., args: { INSTALL_NLP: "false" } }
+    environment: *dburl
+    depends_on: { db: { condition: service_healthy } }
+    volumes: ["./artifacts:/app/artifacts"]
+    ports: ["8000:8000"]
+
+  dashboard:
+    build: .
+    command: streamlit run src/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    environment: { API_URL: "http://api:8000" }
+    depends_on: [api]
+    volumes: ["./artifacts:/app/artifacts:ro"]
+    ports: ["8501:8501"]
+
+volumes:
+  pgdata:

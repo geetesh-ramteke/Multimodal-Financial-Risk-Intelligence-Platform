@@ -1,0 +1,2 @@
+# fin-risk-intel
+An end-to-end Multimodal Financial Risk Intelligence Platform combining Machine Learning and NLP for fraudulent transaction detection, credit default prediction, and financial complaint classification. Integrates structured financial data with TF-IDF, BERT, and Sentence Transformer embeddings, using XGBoost, LightGBM, and SHAP for predictive modeling and explainable AI. Deployed using FastAPI, Streamlit, PostgreSQL, and Docker.

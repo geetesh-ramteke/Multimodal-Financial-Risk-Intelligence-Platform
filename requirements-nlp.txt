@@ -1,0 +1,5 @@
+# Heavy deep-learning dependencies (BERT fine-tuning + Sentence Transformers).
+# CPU-only torch:  pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+transformers>=4.40
+sentence-transformers>=2.7
