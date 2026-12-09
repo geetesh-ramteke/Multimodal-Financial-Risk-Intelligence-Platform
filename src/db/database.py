@@ -33,16 +33,28 @@ def load_csvs():
         print(f"loaded {len(df)} rows into {table}")
 
 
+def _audit_summary(request, explanation):
+    """Return metadata only; never persist caller text, PII, or feature values."""
+    return (
+        {"provided_fields": sorted(request.keys())},
+        {"explanation_available": bool(explanation)},
+    )
+
+
 def log_prediction(task, score, label, request, explanation):
     eng = get_engine()
     if eng is None:
         return False
+    # Minimize stored data: raw financial inputs, free text, account references,
+    # extracted entities, and explanation values are deliberately not retained.
+    request_summary, explanation_summary = _audit_summary(request, explanation)
     try:
         with eng.begin() as c:
             c.execute(text("INSERT INTO predictions(task,score,label,request,explanation) "
                            "VALUES (:t,:s,:l,CAST(:r AS JSONB),CAST(:e AS JSONB))"),
-                      dict(t=task, s=score, l=label, r=json.dumps(request, default=str),
-                           e=json.dumps(explanation, default=str)))
+                      dict(t=task, s=score, l=label,
+                           r=json.dumps(request_summary),
+                           e=json.dumps(explanation_summary)))
         return True
     except Exception as exc:  # never let logging break scoring
         log.warning("prediction logging failed: %s", exc)
