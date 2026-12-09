@@ -129,7 +129,8 @@ def predict_fraud(req: FraudRequest):
     payload = req.model_dump()
     # If the caller has no customer-history source, use training-period
     # cold-start fallbacks rather than arbitrary hard-coded training defaults.
-    fallback = STATE.get("fraud", {}).get("fallback_stats", {})
+    fraud_bundle = STATE.get("fraud") or {}
+    fallback = fraud_bundle.get("fallback_stats", {})
     if "cust_avg_amount" not in req.model_fields_set:
         payload["cust_avg_amount"] = fallback.get("amount_median", payload["cust_avg_amount"])
     if "cust_std_amount" not in req.model_fields_set:
