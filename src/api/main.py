@@ -1,11 +1,13 @@
 """FastAPI service: fraud scoring, credit-risk scoring, complaint classification (+ SHAP explanations)."""
+import hmac
 import json
 import logging
+import os
 from contextlib import asynccontextmanager
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 
 from src.api.schemas import ComplaintResponse, CreditRequest, FraudRequest, RiskResponse, TextRequest
 from src.config import ARTIFACT_DIR
@@ -17,6 +19,16 @@ from src.nlp.extraction import analyze
 
 log = logging.getLogger("api")
 STATE: dict = {}
+
+
+def require_api_key(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    """Require a configured API key for application and data endpoints."""
+    expected = os.getenv("API_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="API authentication is not configured")
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    return True
 
 
 def _load_risk(name):
@@ -67,7 +79,7 @@ async def lifespan(app):
 
 app = FastAPI(
     title="Multimodal Financial Risk Intelligence API",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -102,13 +114,13 @@ def _score(task, frame, decisions):
 
 @app.get("/health")
 def health():
-    """Liveness endpoint: confirms the API process is responding."""
+    """Unauthenticated liveness probe; returns no application data."""
     return {"status": "ok"}
 
 
 @app.get("/ready")
 def readiness():
-    """Readiness endpoint: returns 503 until every model backend is loaded."""
+    """Unauthenticated readiness probe; returns model names only."""
     missing = [key for key, value in STATE.items() if value is None]
     if missing:
         raise HTTPException(
@@ -118,17 +130,15 @@ def readiness():
     return {"status": "ready", "models_loaded": list(STATE)}
 
 
-@app.get("/metrics")
+@app.get("/metrics", dependencies=[Depends(require_api_key)])
 def metrics():
     path = ARTIFACT_DIR / "metrics.json"
     return json.loads(path.read_text()) if path.exists() else {}
 
 
-@app.post("/predict/fraud", response_model=RiskResponse)
+@app.post("/predict/fraud", response_model=RiskResponse, dependencies=[Depends(require_api_key)])
 def predict_fraud(req: FraudRequest):
     payload = req.model_dump()
-    # If the caller has no customer-history source, use training-period
-    # cold-start fallbacks rather than arbitrary hard-coded training defaults.
     fraud_bundle = STATE.get("fraud") or {}
     fallback = fraud_bundle.get("fallback_stats", {})
     if "cust_avg_amount" not in req.model_fields_set:
@@ -146,7 +156,7 @@ def predict_fraud(req: FraudRequest):
     return result
 
 
-@app.post("/predict/credit", response_model=RiskResponse)
+@app.post("/predict/credit", response_model=RiskResponse, dependencies=[Depends(require_api_key)])
 def predict_credit(req: CreditRequest):
     frame = add_credit_features(pd.DataFrame([req.model_dump()]))
     result = _score(
@@ -160,7 +170,7 @@ def predict_credit(req: CreditRequest):
     return result
 
 
-@app.post("/predict/complaint", response_model=ComplaintResponse)
+@app.post("/predict/complaint", response_model=ComplaintResponse, dependencies=[Depends(require_api_key)])
 def predict_complaint(req: TextRequest):
     complaint_model = STATE.get("complaint")
     if complaint_model is None:
@@ -194,12 +204,12 @@ def predict_complaint(req: TextRequest):
     return result
 
 
-@app.post("/extract")
+@app.post("/extract", dependencies=[Depends(require_api_key)])
 def extract(req: TextRequest):
     return analyze(req.text)
 
 
-@app.get("/predictions/recent")
+@app.get("/predictions/recent", dependencies=[Depends(require_api_key)])
 def recent(limit: int = Query(default=50, ge=1, le=500)):
     rows = db.recent_predictions(limit)
     return json.loads(
