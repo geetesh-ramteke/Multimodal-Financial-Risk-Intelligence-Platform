@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-risk}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-risk_pass}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-riskdb}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -12,13 +12,13 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-risk}"]
       interval: 5s
       retries: 10
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"]
 
-  trainer:            # one-off job: docker compose run --rm trainer
+  trainer:            # one-off job: docker compose --profile train run --rm trainer
     build: { context: ., args: { INSTALL_NLP: "false" } }
     profiles: ["train"]
     environment: &dburl
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-risk}:${POSTGRES_PASSWORD:-risk_pass}@db:5432/${POSTGRES_DB:-riskdb}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-risk}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-riskdb}
     depends_on: { db: { condition: service_healthy } }
     volumes: ["./artifacts:/app/artifacts", "./data:/app/data"]
     command: >
@@ -28,18 +28,22 @@ services:
 
   api:
     build: { context: ., args: { INSTALL_NLP: "false" } }
-    environment: *dburl
+    environment:
+      <<: *dburl
+      API_KEY: ${API_KEY:?Set API_KEY in .env}
     depends_on: { db: { condition: service_healthy } }
     volumes: ["./artifacts:/app/artifacts"]
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
 
   dashboard:
     build: .
     command: streamlit run src/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
-    environment: { API_URL: "http://api:8000" }
+    environment:
+      API_URL: "http://api:8000"
+      API_KEY: ${API_KEY:?Set API_KEY in .env}
     depends_on: [api]
     volumes: ["./artifacts:/app/artifacts:ro"]
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
 
 volumes:
   pgdata:
