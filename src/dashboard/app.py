@@ -7,13 +7,17 @@ import requests
 import streamlit as st
 
 API = os.getenv("API_URL", "http://localhost:8000")
+API_KEY = os.getenv("API_KEY", "")
 st.set_page_config(page_title="Financial Risk Intelligence", page_icon="🛡️", layout="wide")
 st.title("🛡️ Multimodal Financial Risk Intelligence")
 
 
 def call(path, payload=None, method="post"):
     try:
-        r = requests.request(method, f"{API}{path}", json=payload, timeout=30)
+        headers = {"X-API-Key": API_KEY} if API_KEY else {}
+        r = requests.request(
+            method, f"{API}{path}", json=payload, headers=headers, timeout=30
+        )
         r.raise_for_status()
         return r.json()
     except Exception as e:
