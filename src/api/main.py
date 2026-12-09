@@ -126,7 +126,15 @@ def metrics():
 
 @app.post("/predict/fraud", response_model=RiskResponse)
 def predict_fraud(req: FraudRequest):
-    frame = add_derived_features(pd.DataFrame([req.model_dump()]))
+    payload = req.model_dump()
+    # If the caller has no customer-history source, use training-period
+    # cold-start fallbacks rather than arbitrary hard-coded training defaults.
+    fallback = STATE.get("fraud", {}).get("fallback_stats", {})
+    if "cust_avg_amount" not in req.model_fields_set:
+        payload["cust_avg_amount"] = fallback.get("amount_median", payload["cust_avg_amount"])
+    if "cust_std_amount" not in req.model_fields_set:
+        payload["cust_std_amount"] = fallback.get("amount_std", payload["cust_std_amount"])
+    frame = add_derived_features(pd.DataFrame([payload]))
     result = _score(
         "fraud", frame, {True: "REVIEW_OR_BLOCK", False: "APPROVE"}
     )
